@@ -2,10 +2,11 @@ const crypto = require('crypto');
 const request = require('supertest');
 
 const TEST_TENANT = { id: 'aaaaaaaa-0000-0000-0000-000000000001', activo: true };
+const TEST_WA_APP_SECRET = 'phase1-test-app-secret';
 const ORIGINAL_WA_APP_SECRET = process.env.WA_APP_SECRET;
 const ORIGINAL_FACEBOOK_APP_SECRET = process.env.FACEBOOK_APP_SECRET;
 
-process.env.WA_APP_SECRET = '';
+process.env.WA_APP_SECRET = TEST_WA_APP_SECRET;
 process.env.FACEBOOK_APP_SECRET = '';
 
 jest.mock('../src/middleware/resolveTenant', () => {
@@ -114,6 +115,18 @@ function decryptFlowResponse(base64Response, aesKeyBuffer, initialVectorBuffer) 
   ]).toString('utf8'));
 }
 
+function signedPost(path, payload) {
+  const rawBody = JSON.stringify(payload);
+  const signature = crypto
+    .createHmac('sha256', TEST_WA_APP_SECRET)
+    .update(rawBody)
+    .digest('hex');
+  return request(app)
+    .post(path)
+    .set('x-hub-signature-256', `sha256=${signature}`)
+    .send(payload);
+}
+
 describe('POST /whatsapp/flows', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -137,14 +150,12 @@ describe('POST /whatsapp/flows', () => {
   });
 
   test('keeps plain JSON flow navigation working', async () => {
-    const res = await request(app)
-      .post('/whatsapp/flows')
-      .send({
-        flow_token: 'flow-token-1',
-        action: 'data_exchange',
-        screen: 'INICIO',
-        data: { opcion_inicio: 'estres' },
-      });
+    const res = await signedPost('/whatsapp/flows', {
+      flow_token: 'flow-token-1',
+      action: 'data_exchange',
+      screen: 'INICIO',
+      data: { opcion_inicio: 'estres' },
+    });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ screen: 'ESTRES', data: { title: 'estres' } });
@@ -174,10 +185,7 @@ describe('POST /whatsapp/flows', () => {
       publicKey,
     );
 
-    const res = await request(app)
-      .post('/whatsapp/flows')
-      .set('content-type', 'application/json')
-      .send(body);
+    const res = await signedPost('/whatsapp/flows', body);
 
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/plain');
@@ -188,9 +196,7 @@ describe('POST /whatsapp/flows', () => {
   });
 
   test('responds to ping health checks without requiring flow_token', async () => {
-    const res = await request(app)
-      .post('/whatsapp/flows')
-      .send({ version: '3.0', action: 'ping' });
+    const res = await signedPost('/whatsapp/flows', { version: '3.0', action: 'ping' });
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ data: { status: 'active' } });
@@ -234,9 +240,10 @@ describe('POST /whatsapp/flows', () => {
       },
     });
 
-    const initRes = await request(app)
-      .post('/whatsapp/flows?tenantSlug=global-med')
-      .send({ action: 'INIT', data: {} });
+    const initRes = await signedPost('/whatsapp/flows?tenantSlug=global-med', {
+      action: 'INIT',
+      data: {},
+    });
 
     expect(initRes.status).toBe(200);
     expect(initRes.body).toEqual({
@@ -248,9 +255,11 @@ describe('POST /whatsapp/flows', () => {
       },
     });
 
-    const nextRes = await request(app)
-      .post('/whatsapp/flows?tenantSlug=global-med')
-      .send({ action: 'data_exchange', screen: 'node_1', data: { opcion_menu: 'opt_1' } });
+    const nextRes = await signedPost('/whatsapp/flows?tenantSlug=global-med', {
+      action: 'data_exchange',
+      screen: 'node_1',
+      data: { opcion_menu: 'opt_1' },
+    });
 
     expect(nextRes.status).toBe(200);
     expect(nextRes.body).toEqual({

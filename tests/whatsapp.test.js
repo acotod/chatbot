@@ -1,9 +1,11 @@
 const express = require('express');
 const request = require('supertest');
+const crypto = require('crypto');
 
 const ORIGINAL_WA_APP_SECRET = process.env.WA_APP_SECRET;
 const ORIGINAL_FACEBOOK_APP_SECRET = process.env.FACEBOOK_APP_SECRET;
-process.env.WA_APP_SECRET = '';
+const TEST_WA_APP_SECRET = 'phase1-test-app-secret';
+process.env.WA_APP_SECRET = TEST_WA_APP_SECRET;
 process.env.FACEBOOK_APP_SECRET = '';
 
 jest.mock('../src/middleware/requireJwt', () => (_req, _res, next) => next());
@@ -97,6 +99,18 @@ function createApp() {
   return app;
 }
 
+function signedPost(app, payload) {
+  const rawBody = JSON.stringify(payload);
+  const signature = crypto
+    .createHmac('sha256', TEST_WA_APP_SECRET)
+    .update(rawBody)
+    .digest('hex');
+  return request(app)
+    .post('/whatsapp')
+    .set('x-hub-signature-256', `sha256=${signature}`)
+    .send(payload);
+}
+
 async function flushAsync(times = 3) {
   for (let i = 0; i < times; i += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -161,7 +175,7 @@ describe('POST /whatsapp dual-write UEG', () => {
       }],
     };
 
-    const res = await request(app).post('/whatsapp').send(payload);
+    const res = await signedPost(app, payload);
 
     expect(res.status).toBe(200);
     await flushAsync();
@@ -200,7 +214,7 @@ describe('POST /whatsapp dual-write UEG', () => {
       }],
     };
 
-    const res = await request(app).post('/whatsapp').send(payload);
+    const res = await signedPost(app, payload);
 
     expect(res.status).toBe(200);
     await flushAsync();
@@ -250,7 +264,7 @@ describe('POST /whatsapp dual-write UEG', () => {
       }],
     };
 
-    const res = await request(app).post('/whatsapp').send(payload);
+    const res = await signedPost(app, payload);
 
     expect(res.status).toBe(200);
     await flushAsync();
@@ -301,7 +315,7 @@ describe('POST /whatsapp dual-write UEG', () => {
       }],
     };
 
-    const res = await request(app).post('/whatsapp').send(payload);
+    const res = await signedPost(app, payload);
 
     expect(res.status).toBe(200);
     await flushAsync();
@@ -363,7 +377,7 @@ describe('POST /whatsapp dual-write UEG', () => {
       }],
     };
 
-    const res = await request(app).post('/whatsapp').send(payload);
+    const res = await signedPost(app, payload);
 
     expect(res.status).toBe(200);
     await flushAsync();
@@ -412,7 +426,7 @@ describe('POST /whatsapp dual-write UEG', () => {
       }],
     };
 
-    const res = await request(app).post('/whatsapp').send(payload);
+    const res = await signedPost(app, payload);
 
     expect(res.status).toBe(200);
     await flushAsync();
@@ -452,5 +466,52 @@ describe('POST /whatsapp dual-write UEG', () => {
         via: 'assigned_agent_internal',
       }),
     );
+  });
+});
+
+describe('POST /whatsapp signature security', () => {
+  beforeEach(() => {
+    process.env.WA_APP_SECRET = TEST_WA_APP_SECRET;
+    process.env.FACEBOOK_APP_SECRET = '';
+  });
+
+  test('rejects a request without a signature', async () => {
+    const app = createApp();
+    const res = await request(app)
+      .post('/whatsapp')
+      .send({ object: 'whatsapp_business_account', entry: [] });
+
+    expect(res.status).toBe(401);
+  });
+
+  test('rejects a request with an invalid signature', async () => {
+    const app = createApp();
+    const res = await request(app)
+      .post('/whatsapp')
+      .set('x-hub-signature-256', `sha256=${'0'.repeat(64)}`)
+      .send({ object: 'whatsapp_business_account', entry: [] });
+
+    expect(res.status).toBe(401);
+  });
+
+  test('rejects processing when no app secret is configured', async () => {
+    const app = createApp();
+    const originalSecret = process.env.WA_APP_SECRET;
+    delete process.env.WA_APP_SECRET;
+    delete process.env.FACEBOOK_APP_SECRET;
+
+    try {
+      const res = await request(app)
+        .post('/whatsapp')
+        .send({ object: 'whatsapp_business_account', entry: [] });
+
+      expect(res.status).toBe(503);
+    } finally {
+      if (originalSecret === undefined) {
+        delete process.env.WA_APP_SECRET;
+      } else {
+        process.env.WA_APP_SECRET = originalSecret;
+      }
+    }
   });
 });
