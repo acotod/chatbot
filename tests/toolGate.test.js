@@ -45,4 +45,13 @@ describe('G5 tool gate', () => {
       requestedTenantId: 'tenant-a',
     }).reason).toBe('UNKNOWN_TOOL');
   });
+
+  test('blocks seller cross-tenant access even for read-only tools', () => {
+    expect(authorizeTool({
+      toolId: 'getAppointments',
+      tenantId: 'tenant-a',
+      sellerId: 'seller-b',
+      requestedTenantId: 'tenant-a',
+    })).toEqual({ allowed: false, reason: 'SELLER_SCOPE_VIOLATION' });
+  });
 });
