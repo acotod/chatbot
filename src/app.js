@@ -152,7 +152,7 @@ app.use('/device-sessions', deviceSessionsRouter);
 // Per-tenant rate limiter (applied only to the webhook)
 const tenantRateLimiter = createRateLimiter();
 
-// POST /webhook — tenant identified by x-api-key header OR ?key= query param (Meta Flows)
+// POST /webhook — tenant identified by x-api-key header
 app.use('/webhook', resolveTenantByKey, tenantRateLimiter, webhookRouter);
 
 // POST /events/ingest — canonical Unified Event Gateway ingest endpoint

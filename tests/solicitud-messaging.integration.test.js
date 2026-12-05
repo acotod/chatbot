@@ -1,9 +1,11 @@
 const express = require('express');
 const request = require('supertest');
+const crypto = require('crypto');
 
 const ORIGINAL_WA_APP_SECRET = process.env.WA_APP_SECRET;
 const ORIGINAL_FACEBOOK_APP_SECRET = process.env.FACEBOOK_APP_SECRET;
-process.env.WA_APP_SECRET = '';
+const TEST_WA_APP_SECRET = 'phase1-test-app-secret';
+process.env.WA_APP_SECRET = TEST_WA_APP_SECRET;
 process.env.FACEBOOK_APP_SECRET = '';
 
 let mockCurrentAdmin = { adminUserId: 100, email: 'admin@test.local', tenantId: 'tenant-1', superAdmin: false };
@@ -237,8 +239,14 @@ describe('WhatsApp status bridge integration', () => {
       ],
     };
 
+    const rawBody = JSON.stringify(payload);
+    const signature = crypto
+      .createHmac('sha256', TEST_WA_APP_SECRET)
+      .update(rawBody)
+      .digest('hex');
     const res = await request(app)
       .post('/whatsapp')
+      .set('x-hub-signature-256', `sha256=${signature}`)
       .send(payload);
 
     expect(res.status).toBe(200);

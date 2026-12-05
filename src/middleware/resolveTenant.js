@@ -26,15 +26,11 @@ async function resolveTenant(req, res, next) {
 }
 
 /**
- * Resolves the tenant from either:
- *   1. x-api-key header (existing behaviour)
- *   2. `key` query-string parameter (used by Meta Flows / external webhooks
- *      where the caller cannot set custom headers)
- *
- * Webhook URL format: https://api.example.com/webhook?key=<tenant-api-key>
+ * Resolves the tenant from the x-api-key header.
+ * Query-string credentials are rejected to prevent secret exposure in URLs and logs.
  */
 async function resolveTenantByKey(req, res, next) {
-    const apiKey = req.headers['x-api-key'] || req.query.key;
+    const apiKey = req.headers['x-api-key'];
 
     if (!apiKey) {
         return res.status(401).json({ error: 'Missing x-api-key header' });
